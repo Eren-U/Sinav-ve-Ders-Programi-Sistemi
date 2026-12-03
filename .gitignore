@@ -1,0 +1,16 @@
+# IDE & Editor
+.vscode/
+.idea/
+*.iml
+
+# Compiled / Temp outputs
+*.exe
+*.o
+*.obj
+*.out
+*.class
+*.jar
+target/
+build/
+out/
+tempCodeRunnerFile.*
