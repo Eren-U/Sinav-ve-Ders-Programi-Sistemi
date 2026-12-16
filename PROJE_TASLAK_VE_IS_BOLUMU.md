@@ -15,7 +15,7 @@
 | **Ders Seçimi (AKTS & Üstten/Alttan)** | Öğrenci başına dönemlik **AKTS/kredi sınırı** uygulanacak. Otomatik üstten/alttan ders kuralı **eklenmeyecek**; istenirse ders seçiminde **manuel/ekstra kriter** olarak kullanılabilecek |
 | **Sınav Takvimi & Şube İlişkisi** | Sınav takviminde **şube ayrımı olmayacak**; aynı dersin tüm şubeleri **aynı gün ve saatte** tek sınav olarak planlanacak |
 | **Kontenjan & Çoklu Derslik** | Bir dersin toplam öğrenci/kontenjan sayısı tek dersliği aşarsa aynı sınav **birden fazla dersliğe bölünerek** aynı saatte yerleştirilecek |
-| **Öğretim Üyesi Çakışması** | **Olacak:** Aynı hoca aynı anda **2 farklı dersin** sınavına giremez. *(Ancak aynı dersin kontenjan nedeniyle farklı dersliklere bölünmesi tek sınav sayıldığı için hoca çakışması oluşturmaz.)* |
+| **Öğretim Üyesi Çakışması** | **Tercihli (Soft Kural — Hard Değil):** Aynı hocanın 2 farklı dersinin aynı saate gelmesi *istenmeyen durumdur*; slot seçiminde kaçınılmaya çalışılır ancak zorunlu (hard) engel değildir, gerekirse aynı saatte olabilir. *(Aynı dersin farklı dersliklere bölünmesi zaten tek sınavdır.)* |
 | **Sınav Saatleri & Öğle Arası** | Sınav pencereleri: **`09:00 – 12:00`** ve **`13:00 – 17:00`**; **`12:00 – 13:00` arası öğle arası** (hiçbir sınav öğle arasına taşamaz) |
 | **Sınavlar Arası 30 Dk Ara** | **Zorunlu (Hard):** Aynı derslikteki ardışık iki sınav arasında kesin **30 dakika** ara olacak. **Tercihli (Soft):** Öğrencilerin girdiği ardışık sınavlar arasında da elden geldiğince **30 dakika** boşluk bırakılmaya çalışılacak |
 | **Günlük Max 3 Sınav Kuralı** | **Sınıf Düzeyi Bazlı:** Kişisel öğrenci taraması yerine, aynı sınıf seviyesinden (ör. *3. sınıf* dersleri) **aynı güne en fazla 3 sınav** konulacak (`exams_per_day[gün][sınıf] <= 3`) |
@@ -29,7 +29,7 @@
 ```mermaid
 flowchart TD
     D["1. Sentetik Veri Üretici (100 - 50.000 kayıt, sabit seed)"] --> S["2. Ders Seçimi (Şube Kriteri + AKTS Sınırı + Binary Search)"]
-    S --> G["3. Ders Bazlı Çakışma Grafı (Ortak Öğrenci + Farklı Derslerde Ortak Hoca)"]
+    S --> G["3. Ders Bazlı Çakışma Grafı (Hard Kenar: Ortak Öğrenci | Soft Tercih: Aynı Hoca)"]
     G --> A1["4a. Eren (Aşama 1): Welsh-Powell Greedy + Çoklu Derslik / Öğle Arası / 30 dk Ara / Sınıf Max-3"]
     G --> A2["4b. Arkadaş (Aşama 2): Backtracking (Kesin) + DSATUR / Heap Sort"]
     A1 --> V["5. Ortak Schedule Validator + Binary Search Sorgulama"]
@@ -39,7 +39,7 @@ flowchart TD
 
 ### Kritik Domain Kuralları Özeti
 - **Ders Şubesi vs. Sınav Salonu:** Ders seçiminde öğrenci **şube** seçer (`BMT317-Şube1`, `Şube2`). Sınav takviminde tüm şubeler tek `BMT317` sınavında birleşir ve toplam öğrenci sayısına göre birden fazla dersliğe bölünebilir.
-- **Hoca Çakışması:** Aynı hocanın verdiği iki *farklı* ders arasında graf kenarı vardır (aynı saatte olamazlar). Aynı dersin farklı dersliklere bölünmesi tek sınav olduğu için hoca çakışması sayılmaz.
+- **Hoca Çakışması (Soft Kural):** Aynı hocanın verdiği iki *farklı* ders grafın hard kenarı değildir (aynı saate konması sistem tarafından yasaklanmaz). Ancak istenen durum olmadığı için oturum/slot seçiminde aynı hocanın farklı derslerini farklı saatlere koymaya öncelik verilir; kaçınılamazsa yerleştirilir ve raporda soft ihlal sayısı olarak gösterilir. *(Aynı dersin farklı dersliklere bölünmesi tek sınav olduğu için soft ihlal de sayılmaz.)*
 - **Sınıf Düzeyi Max 3 Sınav Kuralı:** Her `Course` nesnesi `grade_level` (`1..4`) taşır. Gün içi yerleştirme yapılırken `exams_per_day[day][grade_level] < 3` şartı $O(1)$ sürede kontrol edilir; böylece 50.000 kayıtta ekstra maliyet oluşturmadan aynı sınıf öğrencilerinin günde 3'ten fazla sınava girmesi engellenir.
 - **30 Dakika Ara (Hard + Soft):**
   - *Hard:* Bir derslikte sınav `end_min`'de bittiyse o dersliğe yeni sınav en erken `end_min + 30`'da başlayabilir.
@@ -98,7 +98,7 @@ Eren'in hedefi, **ekip arkadaşının hiç veri yapısı/graf/menü yazmadan do�
    - AKTS limiti ve ders saati çakışma kontrolü (**Binary Search** ile).
 4. **Çakışma Grafı Oluşturucu (`graph.c / .h`):**
    - Kendi yazdığınız `Adjacency List` yapısı (düğüm = **Ders**, şubeler tek derste birleşir).
-   - Kenar şartı: İki farklı dersi aynı anda alan en az 1 öğrenci varsa **VEYA** iki farklı dersi aynı öğretim üyesi veriyorsa kenar eklenir.
+   - **Hard Kenar şartı:** İki farklı dersi aynı anda alan en az 1 öğrenci varsa kesin çakışma kenarı eklenir. *(Aynı öğretim üyesinin verdiği farklı dersler ise hard kenar yerine soft-çakışma bilgisi olarak tutulur.)*
 5. **Sıralama & Arama (`sort_search.c / .h`):**
    - **Merge Sort:** Düğümleri derece/öğrenci sayısına göre ve çıktı takvimini gün/saat/ders koduna göre sıralar.
    - **Binary Search:** Sıralı takvim üzerinde ders kodu veya öğrenci numarası ile sınav arama.
@@ -106,7 +106,7 @@ Eren'in hedefi, **ekip arkadaşının hiç veri yapısı/graf/menü yazmadan do�
    - **Welsh-Powell Greedy Graph Coloring:** Çakışmasız oturum ataması.
    - **Çoklu Derslik & Zaman Yerleştiricisi (First-Fit Decreasing):** Sınav süresi, `09:00–12:00` & `13:00–17:00`, `12:00–13:00` öğle arası, derslik için zorunlu `30 dk` ara, öğrenci için tercihli `30 dk` ara ve sınıf düzeyinde günlük `<= 3` sınav kuralına göre gün/saat/derslik(ler) ataması.
 7. **Doğrulayıcı & Konsol Menüsü (`validator.c`, `main.c`):**
-   - `ScheduleValidator`: Öğrenci çakışması, farklı derslerde hoca çakışması, derslik kapasitesi toplamı, öğle arası, derslikte `30 dk` ara ve sınıf düzeyi günlük `<= 3` sınav ihlallerini denetler; ayrıca öğrenci `30 dk` soft boşluk uyum oranını raporlar.
+   - `ScheduleValidator`: Hard kuralları (öğrenci çakışması, derslik kapasitesi toplamı, öğle arası, derslikte `30 dk` ara ve sınıf düzeyi günlük `<= 3` sınav) denetler; ayrıca soft kuralların (öğrenci `30 dk` boşluk ve aynı hoca farklı ders çakışması) uyum oranını raporlar.
    - Ekip arkadaşının yeni algoritmalarını kolayca takabileceği temiz bir **`Solver` çağrı arayüzü** bırakır.
 8. **Devir Teslimi (`git push`):**
    - Derlenen, bellek sızıntısı/çökme olmayan, 100–50.000 arası Greedy ile çalışan projeyi `main`'e pushlar ve arkadaşına devreder.
@@ -140,7 +140,7 @@ Ekip arkadaşı, `git pull` yaptıktan sonra Eren'in çalıştırdığı veriyi,
 - **Son Testler:** İkiniz de son halini `git pull` edip tüm menü akışlarını ve `ScheduleValidator` sonuçlarını doğrularsınız.
 - **Excel / Rapor:** `benchmark_results.csv` dosyasından süre, bellek ve oturum sayısı grafikleri oluşturulur.
 - **Sunumda Kod Açıklama Paylaşımı (10 Puan):**
-  - **Eren:** Sentetik veri üretimi, şube/AKTS ders seçimi, graf kurulumu (hoca & öğrenci kenarları), Merge Sort, Binary Search, Welsh-Powell ve çoklu derslik/öğle arası/30 dk ara/sınıf-max-3 yerleştiricisini anlatır.
+  - **Eren:** Sentetik veri üretimi, şube/AKTS ders seçimi, graf kurulumu (hard öğrenci kenarları + soft hoca bilgisi), Merge Sort, Binary Search, Welsh-Powell ve çoklu derslik/öğle arası/30 dk ara/sınıf-max-3 yerleştiricisini anlatır.
   - **Ekip Arkadaşı:** Backtracking (üstel karmaşıklık), DSATUR (polinom karmaşıklık), optimalden sapma analizi ve 100–50.000 benchmark sonuçlarını anlatır.
 
 ---
