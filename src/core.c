@@ -514,138 +514,262 @@ int try_enroll_student_section(Dataset *ds, int student_idx, int section_id,
 }
 
 /* =========================================================================
- * Otomatik Haftalik Ders Programi Olusturucu
- * (Activity Selection / Interval Scheduling + Sube & Zaman Kriteri + AKTS)
+ * Akademik Ders Cizelgesi Uzerinden Otomatik Haftalik Ders Programi (Backtracking)
+ * (Gazi Uni. Bilgisayar Muh. M.T.O.K. 3. Sinif 2026-2027 Guz Gercek Programi +
+ *  1., 2. ve 4. Sinif Ornek Akademik Katalogu)
  * ========================================================================= */
-int auto_build_student_schedule(Dataset *ds, int student_idx, int preferred_section_no,
-                                SectionTimePreference pref, int ects_limit) {
-    if (student_idx < 0 || student_idx >= ds->student_count) return 0;
-    Student *st = &ds->students[student_idx];
+typedef struct {
+    int section_no;
+    int day;        /* 0:Pzt, 1:Sal, 2:Car, 3:Per, 4:Cum */
+    int start_min;
+    int end_min;
+    const char *room_code;
+} CatalogSection;
 
-    /* Ogrencinin eski kayitlarini temizle ki sifirdan otomatik program olussun */
-    for (int i = 0; i < st->enrolled_count; ++i) {
-        int cid = st->enrolled_course_ids[i];
-        int sid = st->enrolled_section_ids[i];
-        if (sid >= 0 && sid < ds->section_count && ds->sections[sid].enrolled_count > 0) {
-            ds->sections[sid].enrolled_count--;
-        }
-        if (cid >= 0 && cid < ds->course_count && ds->courses[cid].total_enrolled > 0) {
-            ds->courses[cid].total_enrolled--;
-        }
-        if (ds->actual_enrollments > 0) {
-            ds->actual_enrollments--;
-        }
-    }
-    st->enrolled_count = 0;
-    st->current_ects = 0;
-    st->pref = pref;
-    if (ects_limit > 0) {
-        st->ects_limit = ects_limit;
-    }
+typedef struct {
+    const char *code;
+    int grade_level;
+    int ects;
+    int section_count;
+    CatalogSection sections[4];
+} CatalogCourse;
 
-    int S = ds->section_count;
-    int *sec_order = (int *)xmalloc((size_t)S * sizeof(int));
-    int *sec_priority = (int *)xmalloc((size_t)S * sizeof(int));
+/* Gercek 3. Sinif 2026-2027 Guz Programi (8 ders, 17 sube, toplam 30 AKTS) */
+static const CatalogCourse g_grade3_catalog[] = {
+    {"ENG301", 3, 2, 2, {
+        {1, 0,  8*60+30, 12*60+20, "TF_A106"},
+        {2, 1,  8*60+30, 12*60+20, "TF_A107"}
+    }},
+    {"BMT311", 3, 4, 2, {
+        {1, 0, 13*60+30, 17*60+20, "TF_B-101"},
+        {2, 1, 13*60+30, 17*60+20, "TF_B-101"}
+    }},
+    {"BMT303", 3, 4, 2, {
+        {1, 2, 14*60+30, 18*60+20, "TF_BM_Bil_Lab6"},
+        {2, 0, 13*60+30, 17*60+20, "TF_BM_Bil_Lab6"}
+    }},
+    {"BMT313", 3, 5, 3, {
+        {1, 1,  8*60+30, 12*60+20, "TF_B-15"},
+        {2, 3,  8*60+30, 12*60+20, "TF_B-01"},
+        {3, 4, 13*60+30, 17*60+20, "TF_B-06"}
+    }},
+    {"BMT315", 3, 4, 2, {
+        {1, 1, 13*60+30, 17*60+20, "TF_BM_Samsung_Lab"},
+        {2, 2, 14*60+30, 18*60+20, "TF_BM_Samsung_Lab"}
+    }},
+    {"BMT305", 3, 4, 2, {
+        {1, 3, 13*60+30, 16*60+20, "TF_B-101"},
+        {2, 2,  9*60+30, 12*60+20, "TF_B-101"}
+    }},
+    {"BMT317", 3, 5, 2, {
+        {1, 3,  9*60+30, 12*60+20, "TF_B-06"},
+        {2, 3, 13*60+30, 16*60+20, "TF_BM_Bil_Lab6"}
+    }},
+    {"ISG301", 3, 2, 2, {
+        {1, 1, 19*60+30, 21*60+20, "TF_B-203"},
+        {2, 2, 19*60+30, 21*60+20, "TF_B-203"}
+    }}
+};
 
-    /* Her subeye kriter uyum puani + erken bitis (Activity Selection) anahtari ata.
-     * Kucuk anahtar daha yuksek oncelik demektir. */
-    for (int s = 0; s < S; ++s) {
-        const Section *sec = &ds->sections[s];
-        const Course *crs = &ds->courses[sec->course_id];
-        sec_order[s] = s;
+/* 1., 2. ve 4. siniflar icin ornek akademik ders cizelgeleri */
+static const CatalogCourse g_grade1_catalog[] = {
+    {"BMT101", 1, 6, 2, {{1, 0, 8*60+30, 12*60+20, "TF_B-101"}, {2, 1, 8*60+30, 12*60+20, "TF_B-101"}}},
+    {"MAT101", 1, 6, 2, {{1, 0, 13*60+30, 16*60+20, "TF_A106"}, {2, 2, 9*60+30, 12*60+20, "TF_A106"}}},
+    {"FIZ101", 1, 5, 2, {{1, 1, 13*60+30, 16*60+20, "TF_B-15"},  {2, 3, 9*60+30, 12*60+20, "TF_B-15"}}},
+    {"BMT103", 1, 5, 2, {{1, 2, 13*60+30, 17*60+20, "TF_BM_Bil_Lab6"}, {2, 3, 13*60+30, 17*60+20, "TF_BM_Bil_Lab6"}}},
+    {"ENG101", 1, 4, 2, {{1, 4, 8*60+30, 11*60+20, "TF_A107"},  {2, 1, 8*60+30, 11*60+20, "TF_A107"}}},
+    {"TRK101", 1, 4, 2, {{1, 4, 13*60+30, 15*60+20, "TF_B-06"}, {2, 2, 17*60+30, 19*60+20, "TF_B-06"}}}
+};
 
-        int grade_pen = (crs->grade_level == st->grade_level) ? 0 : 100000;
-        int sec_pen = 0;
-        if (preferred_section_no > 0 && sec->section_no != preferred_section_no) {
-            sec_pen = 20000;
-        }
-        int time_pen = 0;
-        if (pref == CRIT_MORNING_ONLY && sec->lecture_start_min >= 12 * 60) {
-            time_pen = 40000;
-        } else if (pref == CRIT_AFTERNOON_ONLY && sec->lecture_start_min < 12 * 60) {
-            time_pen = 40000;
-        }
-        /* Ayni oncelik grubunda erken biten ders once secilir (Activity Selection) */
-        int finish_key = sec->lecture_day * 1500 + sec->lecture_end_min;
-        sec_priority[s] = grade_pen + time_pen + sec_pen + finish_key;
-    }
+static const CatalogCourse g_grade2_catalog[] = {
+    {"BMT201", 2, 5, 2, {{1, 0, 9*60+30, 12*60+20, "TF_B-101"}, {2, 2, 9*60+30, 12*60+20, "TF_B-101"}}},
+    {"BMT203", 2, 5, 2, {{1, 0, 13*60+30, 17*60+20, "TF_BM_Bil_Lab6"}, {2, 1, 13*60+30, 17*60+20, "TF_BM_Bil_Lab6"}}},
+    {"BMT205", 2, 5, 2, {{1, 1, 9*60+30, 12*60+20, "TF_B-15"},  {2, 3, 9*60+30, 12*60+20, "TF_B-15"}}},
+    {"BMT207", 2, 5, 2, {{1, 2, 13*60+30, 16*60+20, "TF_B-01"}, {2, 3, 13*60+30, 16*60+20, "TF_B-01"}}},
+    {"MAT201", 2, 5, 2, {{1, 3, 9*60+30, 12*60+20, "TF_A106"},  {2, 4, 9*60+30, 12*60+20, "TF_A106"}}},
+    {"BMT209", 2, 5, 2, {{1, 4, 13*60+30, 16*60+20, "TF_B-06"}, {2, 1, 13*60+30, 16*60+20, "TF_B-06"}}}
+};
 
-    /* Merge Sort ile oncelik anahtarina gore artan sirala */
-    merge_sort_int_by_key(sec_order, S, sec_priority, 0);
+static const CatalogCourse g_grade4_catalog[] = {
+    {"BMT401", 4, 6, 2, {{1, 0, 9*60+30, 12*60+20, "TF_B-101"}, {2, 1, 9*60+30, 12*60+20, "TF_B-101"}}},
+    {"BMT403", 4, 5, 2, {{1, 0, 13*60+30, 16*60+20, "TF_BM_Samsung_Lab"}, {2, 2, 13*60+30, 16*60+20, "TF_BM_Samsung_Lab"}}},
+    {"BMT405", 4, 5, 2, {{1, 1, 13*60+30, 16*60+20, "TF_B-15"}, {2, 3, 13*60+30, 16*60+20, "TF_B-15"}}},
+    {"BMT407", 4, 5, 2, {{1, 2, 9*60+30, 12*60+20, "TF_B-01"},  {2, 3, 9*60+30, 12*60+20, "TF_B-01"}}},
+    {"BMT409", 4, 5, 2, {{1, 3, 13*60+30, 16*60+20, "TF_B-06"}, {2, 4, 9*60+30, 12*60+20, "TF_B-06"}}},
+    {"BMT499", 4, 4, 2, {{1, 4, 13*60+30, 16*60+20, "TF_BM_Bil_Lab6"}, {2, 2, 16*60+30, 19*60+20, "TF_BM_Bil_Lab6"}}}
+};
 
-    int added = 0;
-    /* 1. Tur: Once ogrencinin zaman kriterine tam uyan subelerden sec */
-    for (int i = 0; i < S; ++i) {
-        if (st->current_ects >= st->ects_limit - 2 || st->enrolled_count >= MAX_STUDENT_COURSES) {
-            break;
-        }
-        int sid = sec_order[i];
-        if (try_enroll_student_section(ds, student_idx, sid, 0, NULL, 0)) {
-            added++;
-        }
-    }
+typedef struct {
+    const CatalogCourse *courses;
+    int n_courses;
+    int ects_limit;
+    int cur_pick[16];     /* -1 = secilmedi, >=0 = section index */
+    int best_pick[16];
+    int best_count;
+    int best_ects;
+    int best_days;
+    int full_solutions;
+} WeeklyBtCtx;
 
-    /* 2. Tur: AKTS limiti dolmadiysa kalan bosluklari cakismasiz diger subelerle tamamla */
-    for (int i = 0; i < S; ++i) {
-        if (st->current_ects >= st->ects_limit - 2 || st->enrolled_count >= MAX_STUDENT_COURSES) {
-            break;
-        }
-        int sid = sec_order[i];
-        const Course *crs = &ds->courses[ds->sections[sid].course_id];
-        if (st->current_ects + crs->ects > st->ects_limit) continue;
-        if (try_enroll_student_section(ds, student_idx, sid, 1, NULL, 0)) {
-            added++;
-        }
-    }
-
-    xfree(sec_order);
-    xfree(sec_priority);
-    return added;
+static int sections_overlap(const CatalogSection *a, const CatalogSection *b) {
+    return (a->day == b->day && a->start_min < b->end_min && b->start_min < a->end_min);
 }
 
-void print_student_weekly_program(const Dataset *ds, int student_idx) {
-    static const char *day_names[5] = {"Pazartesi", "Sali", "Carsamba", "Persembe", "Cuma"};
-    if (student_idx < 0 || student_idx >= ds->student_count) return;
-    const Student *st = &ds->students[student_idx];
+static int count_distinct_days(const WeeklyBtCtx *ctx, const int *pick) {
+    int mask = 0;
+    for (int i = 0; i < ctx->n_courses; ++i) {
+        if (pick[i] >= 0) {
+            mask |= (1 << ctx->courses[i].sections[pick[i]].day);
+        }
+    }
+    int cnt = 0;
+    for (int d = 0; d < 5; ++d) {
+        if (mask & (1 << d)) cnt++;
+    }
+    return cnt;
+}
 
-    printf("\n=== OTOMATIK HAFTALIK DERS PROGRAMI (Ogrenci No: %lld) ===\n", st->student_no);
-    printf("Sinif: %d | Toplam Ders: %d | Toplam AKTS: %d / %d\n",
-           st->grade_level, st->enrolled_count, st->current_ects, st->ects_limit);
-    printf("------------------------------------------------------------------------\n");
-    printf("%-11s %-13s %-10s %-8s %-5s %-5s\n",
-           "Gun", "Saat Araligi", "Ders Kodu", "Sube", "Snf", "AKTS");
-    printf("------------------------------------------------------------------------\n");
+static void weekly_bt_dfs(WeeklyBtCtx *ctx, int idx, int cur_cnt, int cur_ects) {
+    if (idx == ctx->n_courses) {
+        int days = count_distinct_days(ctx, ctx->cur_pick);
+        if (cur_cnt == ctx->n_courses) {
+            ctx->full_solutions++;
+        }
+        int is_better = 0;
+        if (cur_cnt > ctx->best_count) is_better = 1;
+        else if (cur_cnt == ctx->best_count && cur_ects > ctx->best_ects) is_better = 1;
+        else if (cur_cnt == ctx->best_count && cur_ects == ctx->best_ects && days < ctx->best_days) is_better = 1;
 
-    int n = st->enrolled_count;
-    if (n == 0) {
-        printf("  Uygun ders bulunamadi.\n");
+        if (is_better) {
+            ctx->best_count = cur_cnt;
+            ctx->best_ects = cur_ects;
+            ctx->best_days = days;
+            memcpy(ctx->best_pick, ctx->cur_pick, (size_t)ctx->n_courses * sizeof(int));
+        }
         return;
     }
 
-    int *order = (int *)xmalloc((size_t)n * sizeof(int));
-    int *keys = (int *)xmalloc((size_t)n * sizeof(int));
-    for (int i = 0; i < n; ++i) {
-        const Section *sec = &ds->sections[st->enrolled_section_ids[i]];
-        order[i] = i;
-        keys[i] = sec->lecture_day * 1500 + sec->lecture_start_min;
+    /* Budama: kalan derslerin hepsi eklense bile best_count gecilemiyorsa dur */
+    if (cur_cnt + (ctx->n_courses - idx) < ctx->best_count) {
+        return;
     }
-    merge_sort_int_by_key(order, n, keys, 0);
 
-    for (int i = 0; i < n; ++i) {
-        int idx = order[i];
-        const Course *crs = &ds->courses[st->enrolled_course_ids[idx]];
-        const Section *sec = &ds->sections[st->enrolled_section_ids[idx]];
-        int d = (sec->lecture_day >= 0 && sec->lecture_day < 5) ? sec->lecture_day : 0;
-        printf("%-11s %02d:%02d - %02d:%02d %-10s Sube-%-3d %-5d %-5d\n",
-               day_names[d],
-               sec->lecture_start_min / 60, sec->lecture_start_min % 60,
-               sec->lecture_end_min / 60, sec->lecture_end_min % 60,
-               crs->code, sec->section_no, crs->grade_level, crs->ects);
+    const CatalogCourse *crs = &ctx->courses[idx];
+
+    /* 1. Bu dersi AKTS limitini asmadan uygun subelerinden biriyle almayi dene */
+    if (cur_ects + crs->ects <= ctx->ects_limit) {
+        for (int s = 0; s < crs->section_count; ++s) {
+            const CatalogSection *cand = &crs->sections[s];
+            int conflict = 0;
+            for (int prev = 0; prev < idx; ++prev) {
+                if (ctx->cur_pick[prev] >= 0) {
+                    const CatalogSection *ps = &ctx->courses[prev].sections[ctx->cur_pick[prev]];
+                    if (sections_overlap(cand, ps)) {
+                        conflict = 1;
+                        break;
+                    }
+                }
+            }
+            if (!conflict) {
+                ctx->cur_pick[idx] = s;
+                weekly_bt_dfs(ctx, idx + 1, cur_cnt + 1, cur_ects + crs->ects);
+                ctx->cur_pick[idx] = -1;
+            }
+        }
     }
-    printf("------------------------------------------------------------------------\n");
 
-    xfree(order);
-    xfree(keys);
+    /* 2. Bu dersi atla (AKTS yetersizse veya tum subeleri cakisiyorsa en cok dersi bulmak icin) */
+    ctx->cur_pick[idx] = -1;
+    weekly_bt_dfs(ctx, idx + 1, cur_cnt, cur_ects);
+}
+
+void run_academic_weekly_planner(int grade_level, int ects_limit) {
+    static const char *day_names[5] = {"Pazartesi", "Sali", "Carsamba", "Persembe", "Cuma"};
+    const CatalogCourse *cat = NULL;
+    int n_courses = 0;
+    const char *title = "";
+
+    if (grade_level == 1) {
+        cat = g_grade1_catalog;
+        n_courses = (int)(sizeof(g_grade1_catalog) / sizeof(g_grade1_catalog[0]));
+        title = "1. Sinif Akademik Ders Programi";
+    } else if (grade_level == 2) {
+        cat = g_grade2_catalog;
+        n_courses = (int)(sizeof(g_grade2_catalog) / sizeof(g_grade2_catalog[0]));
+        title = "2. Sinif Akademik Ders Programi";
+    } else if (grade_level == 3) {
+        cat = g_grade3_catalog;
+        n_courses = (int)(sizeof(g_grade3_catalog) / sizeof(g_grade3_catalog[0]));
+        title = "3. Sinif (2026-2027 Guz M.T.O.K. Gercek Program)";
+    } else {
+        cat = g_grade4_catalog;
+        n_courses = (int)(sizeof(g_grade4_catalog) / sizeof(g_grade4_catalog[0]));
+        title = "4. Sinif Akademik Ders Programi";
+    }
+
+    WeeklyBtCtx ctx;
+    memset(&ctx, 0, sizeof(ctx));
+    ctx.courses = cat;
+    ctx.n_courses = n_courses;
+    ctx.ects_limit = ects_limit;
+    ctx.best_days = 99;
+    for (int i = 0; i < 16; ++i) {
+        ctx.cur_pick[i] = -1;
+        ctx.best_pick[i] = -1;
+    }
+
+    double t0 = get_time_ms();
+    weekly_bt_dfs(&ctx, 0, 0, 0);
+    double t1 = get_time_ms();
+
+    printf("\n================================================================================\n");
+    printf("  OTOMATIK CAKISMASIZ HAFTALIK DERS PROGRAMI — %s\n", title);
+    printf("================================================================================\n");
+    printf("  Secilen Ders: %d / %d | Toplam AKTS: %d / %d | Okul Gunu: %d gun\n",
+           ctx.best_count, n_courses, ctx.best_ects, ects_limit, ctx.best_days);
+    printf("  Algoritma: Backtracking | Bulunan Tam Cakismasiz Kombinasyon: %d | Sure: %.3f ms\n",
+           ctx.full_solutions, t1 - t0);
+    printf("--------------------------------------------------------------------------------\n");
+    printf("  %-11s %-13s %-10s %-8s %-20s %-5s\n",
+           "Gun", "Saat Araligi", "Ders Kodu", "Sube", "Derslik", "AKTS");
+    printf("--------------------------------------------------------------------------------\n");
+
+    int order[16];
+    int keys[16];
+    int out_n = 0;
+    for (int i = 0; i < n_courses; ++i) {
+        if (ctx.best_pick[i] >= 0) {
+            const CatalogSection *sec = &cat[i].sections[ctx.best_pick[i]];
+            order[out_n] = i;
+            keys[i] = sec->day * 1500 + sec->start_min;
+            out_n++;
+        }
+    }
+    merge_sort_int_by_key(order, out_n, keys, 0);
+
+    for (int i = 0; i < out_n; ++i) {
+        int c_idx = order[i];
+        const CatalogCourse *crs = &cat[c_idx];
+        const CatalogSection *sec = &crs->sections[ctx.best_pick[c_idx]];
+        printf("  %-11s %02d:%02d - %02d:%02d %-10s Sube-%-3d %-20s %-5d\n",
+               day_names[sec->day],
+               sec->start_min / 60, sec->start_min % 60,
+               sec->end_min / 60, sec->end_min % 60,
+               crs->code, sec->section_no, sec->room_code, crs->ects);
+    }
+    printf("--------------------------------------------------------------------------------\n");
+
+    if (ctx.best_count < n_courses) {
+        printf("  Not: AKTS siniri (%d) nedeniyle alinmayan dersler: ", ects_limit);
+        int first = 1;
+        for (int i = 0; i < n_courses; ++i) {
+            if (ctx.best_pick[i] < 0) {
+                printf("%s%s(%d AKTS)", first ? "" : ", ", cat[i].code, cat[i].ects);
+                first = 0;
+            }
+        }
+        printf("\n");
+    }
 }
 
 /* =========================================================================

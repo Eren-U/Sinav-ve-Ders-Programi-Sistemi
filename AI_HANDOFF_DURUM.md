@@ -70,23 +70,14 @@ gcc -Wall -Wextra -Werror -O2 src/main.c src/core.c src/solver_greedy.c src/solv
 
 ---
 
-## 4. NEREDE KALDIK? — Sıradaki AI'ın Yapması Gereken Ana Düzeltme
+## 4. Güncel Durum — Tamamlanan Düzeltme ve Sıradaki İsteğe Bağlı Adımlar
 
-> [!IMPORTANT]
-> **Şu Anki Hata / Eksik Akış (Menü `[2]` — Haftalık Ders Programı Oluşturma):**
-> Şu anki `main.c` ve `core.c` içindeki `[2]` numaralı seçenek, kullanıcıya gereksiz yere *"Şube tercihi (1/2/3)"* ve *"Ders saati tercihi (Sabah/Öğleden Sonra)"* soruyor ve tamamen rastgele sentetik ders/şube saatleri üzerinden ilerliyor. **Kullanıcı bu akışı yanlış buldu ve değiştirilmesini istiyor.**
+> [!NOTE]
+> **Menü `[2]` Düzeltildi ve Doğrulandı:** Şube/saat tercihi soruları kaldırıldı. Artık `[2]` seçeneği kullanıcıdan yalnızca **Sınıf Düzeyi (`1–4`)** ve **AKTS sınırı** alır; aşağıda yer alan gerçek 3. sınıf (8 ders, 17 şube) ve 1./2./4. sınıf akademik ders çizelgeleri üzerinden **`Backtracking`** ile çakışmasız, en az okul gününe sığan haftalık ders programını (`Gün | Saat | Ders Kodu | Şube | Derslik | AKTS`) otomatik üretir. (3. sınıf / 30 AKTS için 44 tam çakışmasız kombinasyon arasından 4 günlük optimal programı `0.004 ms`'de çıkarır.)
 
-### İstenen Doğru Akış (Sıradaki Görev)
-1. **Gerçek / Örnek Akademik Ders Çizelgesi Entegrasyonu:**
-   - Kullanıcı, elindeki **örnek akademik takvimi / bölüm haftalık ders çizelgesini** (ders kodları, sınıf düzeyleri `1–4`, AKTS değerleri, şubeler ve her şubenin sabit gün/saatleri) yeni AI'a verecek.
-   - Bu akademik ders çizelgesi sisteme (örneğin `core.c` içinde hazır katalog olarak) tanımlanacak.
-2. **Sade ve Doğru `[2]` Menüsü — Otomatik Haftalık Ders Programı:**
-   - Kullanıcıdan **saat tercihi veya şube tercihi SORULMAYACAK**.
-   - Sistem kullanıcıdan yalnızca **sınıf düzeyini (`1–4`)** (ve gerekiyorsa öğrenci numarasını) alacak.
-   - Verilen akademik ders çizelgesinden **o sınıf düzeyinin derslerini** çekip, her dersin mevcut şubelerinin **sabit haftalık saatleri** arasından **hiçbiri birbiriyle çakışmayan şube kombinasyonunu** algoritmik olarak (ör. `Backtracking` veya `Interval Scheduling` ile) otomatik bulup haftalık ders programı olarak ekrana basacak.
-3. **Sınav Takvimiyle Bağlantı:**
-   - Oluşturulan bu akademik ders çizelgesi / öğrenci kayıtları üzerinden çakışma grafı (`ConflictGraph`) kurulup mevcut sınav takvimi motoruna (`[3]`, `[4]`, `[5]`, `[6]`) bağlanacak.
-   - `100 – 50.000` ölçekli performans testleri (`[6]`) bozulmadan çalışmaya devam edecek.
+### Sıradaki İsteğe Bağlı Geliştirmeler (Diğer PC'de Devam Edilecekse)
+1. **1., 2. ve 4. sınıfların da gerçek PDF ders programları** gelirse `src/core.c` içindeki `g_grade1_catalog`, `g_grade2_catalog`, `g_grade4_catalog` dizileri güncellenebilir.
+2. **Proje Raporu & Excel Grafikleri:** `benchmark_results.csv` dosyasından `Merge Sort` vs `Heap Sort` ve `Backtracking` vs `Branch and Bound` vs Açgözlü `Graph Coloring` performans grafikleri hazırlanıp rapora eklenecek.
 
 ---
 

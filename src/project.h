@@ -195,14 +195,12 @@ Dataset *generate_synthetic_dataset(int target_enrollments, const Config *cfg);
 Dataset *extract_course_subset(const Dataset *src, int max_courses, const Config *cfg);
 void free_dataset(Dataset *ds);
 
-/* Ders secimi ve otomatik haftalik ders programi olusturma (Activity Selection / Interval Scheduling) */
+/* Ders secimi ve gercek akademik katalog uzerinden Backtracking haftalik ders programi */
 int add_or_find_student(Dataset *ds, long long student_no, int grade_level,
                         SectionTimePreference pref, const Config *cfg, int *out_created);
 int try_enroll_student_section(Dataset *ds, int student_idx, int section_id,
                                int allow_manual_override, char *reason_buf, size_t reason_len);
-int auto_build_student_schedule(Dataset *ds, int student_idx, int preferred_section_no,
-                                SectionTimePreference pref, int ects_limit);
-void print_student_weekly_program(const Dataset *ds, int student_idx);
+void run_academic_weekly_planner(int grade_level, int ects_limit);
 
 /* Cakisma Grafi (Sadece ortak ogrenci cakismalari hard kenar) */
 ConflictGraph *build_conflict_graph(const Dataset *ds);
