@@ -45,7 +45,7 @@ int main(int argc, char **argv) {
         }
         printf("----------------------------------------------------------------------\n");
         printf("  [1] Sentetik Veri Seti Uret (100 / 1000 / 5000 / 10000 / 50000)\n");
-        printf("  [2] Kriter Bazli Ogrenci Ders Secimi Simulasyonu (Sube + AKTS)\n");
+        printf("  [2] Otomatik Haftalik Ders Programi Olustur (Kriter + Sube + AKTS)\n");
         printf("  [3] Sinav Takvimi Olustur (Acgozlu Graph Coloring + Interval/BinPack)\n");
         printf("  [4] Sinav Takvimi Olustur (Backtracking & Branch and Bound - Kucuk)\n");
         printf("  [5] Takvim Goruntule & Sorgula (Binary Search: Ogrenci / Ders)\n");
@@ -82,41 +82,62 @@ int main(int argc, char **argv) {
                    t1 - t0, (double)mem_get_peak_bytes() / 1024.0);
         } else if (choice == 2) {
             if (!ds) { printf("Once [1] ile veri uretin.\n"); continue; }
-            int st_no = ds->students[0].student_no;
-            printf("Ogrenci No girin (ornek: %d - %d): ",
+            long long st_no = ds->students[0].student_no;
+            printf("Mevcut ogrenci no araligi: %lld - %lld (veya kendi numaranizi girin)\n",
                    ds->students[0].student_no, ds->students[ds->student_count - 1].student_no);
-            if (scanf("%d", &st_no) != 1) { clear_stdin_line(); continue; }
+            printf("Ogrenci No: ");
+            if (scanf("%lld", &st_no) != 1 || st_no <= 0) {
+                clear_stdin_line();
+                printf("Gecersiz ogrenci numarasi.\n");
+                continue;
+            }
             clear_stdin_line();
+
             int st_idx = binary_search_student_by_no(ds, st_no);
-            if (st_idx < 0) { printf("Ogrenci bulunamadi.\n"); continue; }
-
-            Student *st = &ds->students[st_idx];
-            printf("Ogrenci %d | Sinif: %d | AKTS: %d/%d | Tercih(0:Farketmez,1:Sabah,2:OgledenSonra): %d\n",
-                   st->student_no, st->grade_level, st->current_ects, st->ects_limit, (int)st->pref);
-            printf("Ilk 10 uygun sube listesi:\n");
-            for (int s = 0; s < ds->section_count && s < 10; ++s) {
-                const Section *sec = &ds->sections[s];
-                const Course *crs = &ds->courses[sec->course_id];
-                printf("  SubeID=%-3d | %-8s Sube-%d | Snf:%d | %d AKTS | Kont:%d/%d | Gun-%d %02d:%02d\n",
-                       sec->section_id, crs->code, sec->section_no, crs->grade_level, crs->ects,
-                       sec->enrolled_count, sec->quota, sec->lecture_day + 1,
-                       sec->lecture_start_min / 60, sec->lecture_start_min % 60);
+            int gr = 3;
+            if (st_idx < 0) {
+                printf("Ogrenci No %lld icin yeni profil olusturuluyor.\n", st_no);
+                printf("Sinif duzeyi (1-4): ");
+                if (scanf("%d", &gr) != 1 || gr < 1 || gr > 4) gr = 3;
+                clear_stdin_line();
+            } else {
+                gr = ds->students[st_idx].grade_level;
+                printf("Mevcut ogrenci bulundu (Sinif: %d).\n", gr);
             }
-            int sid = 0, manual = 0;
-            printf("Eklenecek SubeID: ");
-            if (scanf("%d", &sid) != 1) { clear_stdin_line(); continue; }
-            printf("Manuel ustten/kriter esnetme acilsin mi? (0:Hayir, 1:Evet): ");
-            if (scanf("%d", &manual) != 1) { clear_stdin_line(); continue; }
+
+            int pref_sec = 0, pref_time = 0, ects_lim = cfg.default_ects_limit;
+            printf("Sube tercihi (0:Farketmez, 1:Sube-1, 2:Sube-2, 3:Sube-3): ");
+            if (scanf("%d", &pref_sec) != 1 || pref_sec < 0 || pref_sec > 3) pref_sec = 0;
             clear_stdin_line();
 
-            char msg[128];
-            int ok = try_enroll_student_section(ds, st_idx, sid, manual, msg, sizeof(msg));
-            printf("Sonuc: %s (%s)\n", ok ? "BASARILI" : "REDDEDILDI", msg);
-            if (ok) {
-                free_conflict_graph(graph);
-                graph = build_conflict_graph(ds);
-                printf("Cakisma grafi guncellendi.\n");
+            printf("Ders saati tercihi (0:Farketmez, 1:Sabah 09-12, 2:Ogleden Sonra 13-17): ");
+            if (scanf("%d", &pref_time) != 1 || pref_time < 0 || pref_time > 2) pref_time = 0;
+            clear_stdin_line();
+
+            printf("AKTS siniri (varsayilan %d): ", cfg.default_ects_limit);
+            if (scanf("%d", &ects_lim) != 1 || ects_lim < 6 || ects_lim > 45) {
+                ects_lim = cfg.default_ects_limit;
             }
+            clear_stdin_line();
+
+            if (st_idx < 0) {
+                int created = 0;
+                st_idx = add_or_find_student(ds, st_no, gr, (SectionTimePreference)pref_time, &cfg, &created);
+            }
+
+            double t0 = get_time_ms();
+            int placed = auto_build_student_schedule(ds, st_idx, pref_sec,
+                                                     (SectionTimePreference)pref_time, ects_lim);
+            double t1 = get_time_ms();
+
+            printf("\n%d ders otomatik olarak cakismasiz yerlestirildi (Sure: %.3f ms).\n", placed, t1 - t0);
+            print_student_weekly_program(ds, st_idx);
+
+            free_conflict_graph(graph);
+            graph = build_conflict_graph(ds);
+            free_schedule_result(&active_res);
+            active_res = solve_greedy_schedule(ds, graph, &cfg);
+            print_student_schedule(ds, &active_res, st_no);
         } else if (choice == 3) {
             if (!ds || !graph) { printf("Once [1] ile veri uretin.\n"); continue; }
             free_schedule_result(&active_res);
@@ -161,9 +182,9 @@ int main(int argc, char **argv) {
                 clear_stdin_line();
                 print_schedule_table(ds, &active_res, rows);
             } else if (sub == 2) {
-                int sno = 0;
-                printf("Ogrenci No (ornek %d): ", ds->students[0].student_no);
-                if (scanf("%d", &sno) == 1) print_student_schedule(ds, &active_res, sno);
+                long long sno = 0;
+                printf("Ogrenci No (ornek %lld): ", ds->students[0].student_no);
+                if (scanf("%lld", &sno) == 1) print_student_schedule(ds, &active_res, sno);
                 clear_stdin_line();
             } else if (sub == 3) {
                 char code[MAX_CODE_LEN];

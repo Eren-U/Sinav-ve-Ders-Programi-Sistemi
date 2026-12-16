@@ -69,7 +69,7 @@ typedef struct {
 
 typedef struct {
     int student_id;
-    int student_no;         /* Binary Search sorgusu icin sirali tutulabilir */
+    long long student_no;   /* Binary Search sorgusu icin sirali tutulabilir */
     int grade_level;        /* 1..4 */
     int ects_limit;
     int current_ects;
@@ -195,9 +195,14 @@ Dataset *generate_synthetic_dataset(int target_enrollments, const Config *cfg);
 Dataset *extract_course_subset(const Dataset *src, int max_courses, const Config *cfg);
 void free_dataset(Dataset *ds);
 
-/* Ders secimi (Kriter bazli sube secimi + AKTS limiti + Binary Search cakisma kontrolu) */
+/* Ders secimi ve otomatik haftalik ders programi olusturma (Activity Selection / Interval Scheduling) */
+int add_or_find_student(Dataset *ds, long long student_no, int grade_level,
+                        SectionTimePreference pref, const Config *cfg, int *out_created);
 int try_enroll_student_section(Dataset *ds, int student_idx, int section_id,
                                int allow_manual_override, char *reason_buf, size_t reason_len);
+int auto_build_student_schedule(Dataset *ds, int student_idx, int preferred_section_no,
+                                SectionTimePreference pref, int ects_limit);
+void print_student_weekly_program(const Dataset *ds, int student_idx);
 
 /* Cakisma Grafi (Sadece ortak ogrenci cakismalari hard kenar) */
 ConflictGraph *build_conflict_graph(const Dataset *ds);
@@ -211,7 +216,7 @@ void merge_sort_course_indices_by_code(int *indices, int n, const Dataset *ds);
 
 /* Binary Search (core.c) */
 int binary_search_int(const int *arr, int n, int target);
-int binary_search_student_by_no(const Dataset *ds, int student_no);
+int binary_search_student_by_no(const Dataset *ds, long long student_no);
 int binary_search_course_by_code(const int *sorted_course_indices, int n,
                                  const Dataset *ds, const char *code);
 
@@ -220,7 +225,7 @@ ValidationReport validate_schedule(const Dataset *ds, const ConflictGraph *g,
                                    const Config *cfg, const ExamAssignment *assignments);
 void free_schedule_result(ScheduleResult *res);
 void print_schedule_table(const Dataset *ds, const ScheduleResult *res, int max_rows);
-void print_student_schedule(const Dataset *ds, const ScheduleResult *res, int student_no);
+void print_student_schedule(const Dataset *ds, const ScheduleResult *res, long long student_no);
 void print_course_schedule(const Dataset *ds, const ScheduleResult *res, const char *course_code);
 
 /* =========================================================================

@@ -371,11 +371,11 @@ int binary_search_int(const int *arr, int n, int target) {
     return -1;
 }
 
-int binary_search_student_by_no(const Dataset *ds, int student_no) {
+int binary_search_student_by_no(const Dataset *ds, long long student_no) {
     int lo = 0, hi = ds->student_count - 1;
     while (lo <= hi) {
         int mid = lo + (hi - lo) / 2;
-        int cur = ds->students[mid].student_no;
+        long long cur = ds->students[mid].student_no;
         if (cur == student_no) return mid;
         if (cur < student_no) lo = mid + 1;
         else hi = mid - 1;
@@ -400,6 +400,40 @@ int binary_search_course_by_code(const int *sorted_course_indices, int n,
 /* =========================================================================
  * Ders Secimi (Sube Kriteri + AKTS Siniri + Binary Search Cakisma Kontrolu)
  * ========================================================================= */
+int add_or_find_student(Dataset *ds, long long student_no, int grade_level,
+                        SectionTimePreference pref, const Config *cfg, int *out_created) {
+    int existing = binary_search_student_by_no(ds, student_no);
+    if (existing >= 0) {
+        if (out_created) *out_created = 0;
+        return existing;
+    }
+
+    if (grade_level < 1 || grade_level > MAX_GRADES) grade_level = 1;
+    if (pref < CRIT_ANY_TIME || pref > CRIT_AFTERNOON_ONLY) pref = CRIT_ANY_TIME;
+
+    int old_n = ds->student_count;
+    ds->students = (Student *)xrealloc(ds->students, (size_t)(old_n + 1) * sizeof(Student));
+
+    int pos = old_n;
+    while (pos > 0 && ds->students[pos - 1].student_no > student_no) {
+        ds->students[pos] = ds->students[pos - 1];
+        pos--;
+    }
+
+    memset(&ds->students[pos], 0, sizeof(Student));
+    ds->students[pos].student_id = old_n;
+    ds->students[pos].student_no = student_no;
+    ds->students[pos].grade_level = grade_level;
+    ds->students[pos].ects_limit = cfg->default_ects_limit;
+    ds->students[pos].current_ects = 0;
+    ds->students[pos].pref = pref;
+    ds->students[pos].enrolled_count = 0;
+    ds->student_count = old_n + 1;
+
+    if (out_created) *out_created = 1;
+    return pos;
+}
+
 int try_enroll_student_section(Dataset *ds, int student_idx, int section_id,
                                int allow_manual_override, char *reason_buf, size_t reason_len) {
     if (student_idx < 0 || student_idx >= ds->student_count ||
@@ -477,6 +511,141 @@ int try_enroll_student_section(Dataset *ds, int student_idx, int section_id,
 
     if (reason_buf) snprintf(reason_buf, reason_len, "Kayit basarili.");
     return 1;
+}
+
+/* =========================================================================
+ * Otomatik Haftalik Ders Programi Olusturucu
+ * (Activity Selection / Interval Scheduling + Sube & Zaman Kriteri + AKTS)
+ * ========================================================================= */
+int auto_build_student_schedule(Dataset *ds, int student_idx, int preferred_section_no,
+                                SectionTimePreference pref, int ects_limit) {
+    if (student_idx < 0 || student_idx >= ds->student_count) return 0;
+    Student *st = &ds->students[student_idx];
+
+    /* Ogrencinin eski kayitlarini temizle ki sifirdan otomatik program olussun */
+    for (int i = 0; i < st->enrolled_count; ++i) {
+        int cid = st->enrolled_course_ids[i];
+        int sid = st->enrolled_section_ids[i];
+        if (sid >= 0 && sid < ds->section_count && ds->sections[sid].enrolled_count > 0) {
+            ds->sections[sid].enrolled_count--;
+        }
+        if (cid >= 0 && cid < ds->course_count && ds->courses[cid].total_enrolled > 0) {
+            ds->courses[cid].total_enrolled--;
+        }
+        if (ds->actual_enrollments > 0) {
+            ds->actual_enrollments--;
+        }
+    }
+    st->enrolled_count = 0;
+    st->current_ects = 0;
+    st->pref = pref;
+    if (ects_limit > 0) {
+        st->ects_limit = ects_limit;
+    }
+
+    int S = ds->section_count;
+    int *sec_order = (int *)xmalloc((size_t)S * sizeof(int));
+    int *sec_priority = (int *)xmalloc((size_t)S * sizeof(int));
+
+    /* Her subeye kriter uyum puani + erken bitis (Activity Selection) anahtari ata.
+     * Kucuk anahtar daha yuksek oncelik demektir. */
+    for (int s = 0; s < S; ++s) {
+        const Section *sec = &ds->sections[s];
+        const Course *crs = &ds->courses[sec->course_id];
+        sec_order[s] = s;
+
+        int grade_pen = (crs->grade_level == st->grade_level) ? 0 : 100000;
+        int sec_pen = 0;
+        if (preferred_section_no > 0 && sec->section_no != preferred_section_no) {
+            sec_pen = 20000;
+        }
+        int time_pen = 0;
+        if (pref == CRIT_MORNING_ONLY && sec->lecture_start_min >= 12 * 60) {
+            time_pen = 40000;
+        } else if (pref == CRIT_AFTERNOON_ONLY && sec->lecture_start_min < 12 * 60) {
+            time_pen = 40000;
+        }
+        /* Ayni oncelik grubunda erken biten ders once secilir (Activity Selection) */
+        int finish_key = sec->lecture_day * 1500 + sec->lecture_end_min;
+        sec_priority[s] = grade_pen + time_pen + sec_pen + finish_key;
+    }
+
+    /* Merge Sort ile oncelik anahtarina gore artan sirala */
+    merge_sort_int_by_key(sec_order, S, sec_priority, 0);
+
+    int added = 0;
+    /* 1. Tur: Once ogrencinin zaman kriterine tam uyan subelerden sec */
+    for (int i = 0; i < S; ++i) {
+        if (st->current_ects >= st->ects_limit - 2 || st->enrolled_count >= MAX_STUDENT_COURSES) {
+            break;
+        }
+        int sid = sec_order[i];
+        if (try_enroll_student_section(ds, student_idx, sid, 0, NULL, 0)) {
+            added++;
+        }
+    }
+
+    /* 2. Tur: AKTS limiti dolmadiysa kalan bosluklari cakismasiz diger subelerle tamamla */
+    for (int i = 0; i < S; ++i) {
+        if (st->current_ects >= st->ects_limit - 2 || st->enrolled_count >= MAX_STUDENT_COURSES) {
+            break;
+        }
+        int sid = sec_order[i];
+        const Course *crs = &ds->courses[ds->sections[sid].course_id];
+        if (st->current_ects + crs->ects > st->ects_limit) continue;
+        if (try_enroll_student_section(ds, student_idx, sid, 1, NULL, 0)) {
+            added++;
+        }
+    }
+
+    xfree(sec_order);
+    xfree(sec_priority);
+    return added;
+}
+
+void print_student_weekly_program(const Dataset *ds, int student_idx) {
+    static const char *day_names[5] = {"Pazartesi", "Sali", "Carsamba", "Persembe", "Cuma"};
+    if (student_idx < 0 || student_idx >= ds->student_count) return;
+    const Student *st = &ds->students[student_idx];
+
+    printf("\n=== OTOMATIK HAFTALIK DERS PROGRAMI (Ogrenci No: %lld) ===\n", st->student_no);
+    printf("Sinif: %d | Toplam Ders: %d | Toplam AKTS: %d / %d\n",
+           st->grade_level, st->enrolled_count, st->current_ects, st->ects_limit);
+    printf("------------------------------------------------------------------------\n");
+    printf("%-11s %-13s %-10s %-8s %-5s %-5s\n",
+           "Gun", "Saat Araligi", "Ders Kodu", "Sube", "Snf", "AKTS");
+    printf("------------------------------------------------------------------------\n");
+
+    int n = st->enrolled_count;
+    if (n == 0) {
+        printf("  Uygun ders bulunamadi.\n");
+        return;
+    }
+
+    int *order = (int *)xmalloc((size_t)n * sizeof(int));
+    int *keys = (int *)xmalloc((size_t)n * sizeof(int));
+    for (int i = 0; i < n; ++i) {
+        const Section *sec = &ds->sections[st->enrolled_section_ids[i]];
+        order[i] = i;
+        keys[i] = sec->lecture_day * 1500 + sec->lecture_start_min;
+    }
+    merge_sort_int_by_key(order, n, keys, 0);
+
+    for (int i = 0; i < n; ++i) {
+        int idx = order[i];
+        const Course *crs = &ds->courses[st->enrolled_course_ids[idx]];
+        const Section *sec = &ds->sections[st->enrolled_section_ids[idx]];
+        int d = (sec->lecture_day >= 0 && sec->lecture_day < 5) ? sec->lecture_day : 0;
+        printf("%-11s %02d:%02d - %02d:%02d %-10s Sube-%-3d %-5d %-5d\n",
+               day_names[d],
+               sec->lecture_start_min / 60, sec->lecture_start_min % 60,
+               sec->lecture_end_min / 60, sec->lecture_end_min % 60,
+               crs->code, sec->section_no, crs->grade_level, crs->ects);
+    }
+    printf("------------------------------------------------------------------------\n");
+
+    xfree(order);
+    xfree(keys);
 }
 
 /* =========================================================================
@@ -576,7 +745,7 @@ Dataset *generate_synthetic_dataset(int target_enrollments, const Config *cfg) {
     /* Ogrenciler (student_no artan sirada -> Binary Search dogrudan calisir) */
     for (int st = 0; st < ds->student_count; ++st) {
         ds->students[st].student_id = st;
-        ds->students[st].student_no = 2300000 + st + 1;
+        ds->students[st].student_no = 2300000LL + st + 1;
         ds->students[st].grade_level = (st % 4) + 1;
         ds->students[st].ects_limit = cfg->default_ects_limit;
         ds->students[st].current_ects = 0;
@@ -1020,19 +1189,23 @@ void print_schedule_table(const Dataset *ds, const ScheduleResult *res, int max_
     xfree(sorted);
 }
 
-void print_student_schedule(const Dataset *ds, const ScheduleResult *res, int student_no) {
+void print_student_schedule(const Dataset *ds, const ScheduleResult *res, long long student_no) {
     if (!res || !res->assignments) {
         printf("Once bir sinav takvimi olusturun.\n");
         return;
     }
     int idx = binary_search_student_by_no(ds, student_no);
     if (idx < 0) {
-        printf("Ogrenci bulunamadi (Ogrenci No: %d).\n", student_no);
+        printf("Ogrenci bulunamadi (Ogrenci No: %lld).\n", student_no);
         return;
     }
     const Student *st = &ds->students[idx];
-    printf("\n--- Ogrenci No: %d (Sinif: %d, AKTS: %d/%d, Ders: %d) ---\n",
+    printf("\n--- Ogrenci No: %lld (Sinif: %d, AKTS: %d/%d, Ders: %d) ---\n",
            st->student_no, st->grade_level, st->current_ects, st->ects_limit, st->enrolled_count);
+    if (st->enrolled_count == 0) {
+        printf("  Bu ogrencinin henuz kayitli dersi yok. [2] ile ders ekleyebilirsiniz.\n");
+        return;
+    }
 
     ExamAssignment *list = (ExamAssignment *)xmalloc((size_t)(st->enrolled_count + 1) * sizeof(ExamAssignment));
     for (int i = 0; i < st->enrolled_count; ++i) {
