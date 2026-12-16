@@ -30,8 +30,8 @@
 flowchart TD
     D["1. Sentetik Veri Üretici (100 - 50.000 kayıt, sabit seed)"] --> S["2. Ders Seçimi (Şube Kriteri + AKTS Sınırı + Binary Search)"]
     S --> G["3. Ders Bazlı Çakışma Grafı (Hard Kenar: Ortak Öğrenci | Soft Tercih: Aynı Hoca)"]
-    G --> A1["4a. Eren (Aşama 1): Welsh-Powell Greedy + Çoklu Derslik / Öğle Arası / 30 dk Ara / Sınıf Max-3"]
-    G --> A2["4b. Arkadaş (Aşama 2): Backtracking (Kesin) + DSATUR / Heap Sort"]
+    G --> A1["4a. Eren (Aşama 1): Açgözlü Graph Coloring + Interval Partitioning + Greedy Bin Packing"]
+    G --> A2["4b. Arkadaş (Aşama 2): Backtracking + Branch and Bound + Heap Sort"]
     A1 --> V["5. Ortak Schedule Validator + Binary Search Sorgulama"]
     A2 --> V
     V --> B["6. Benchmark Motoru -> benchmark_results.csv (Excel / Grafik)"]
@@ -45,16 +45,19 @@ flowchart TD
   - *Hard:* Bir derslikte sınav `end_min`'de bittiyse o dersliğe yeni sınav en erken `end_min + 30`'da başlayabilir.
   - *Soft:* Bir ders için uygun saat/gün seçilirken, o dersi alan öğrencilerin aynı gün içindeki önceki/sonraki sınavlarıyla arada `>= 30 dk` boşluk bırakan slotlar önceliklendirilir; bulunamazsa çakışmasız en yakın slota yerleştirilip soft-uyum oranı raporlanır.
 
-### Kullanılacak Algoritmalar ve Yaklaşımlar (BMT317 Şartlarına Tam Uyum)
+### Kullanılacak Algoritmalar ve Yaklaşımlar *(Yalnızca Föy Bölüm 2 Listesinden)*
 
-| Algoritma | Yaklaşım | Projedeki Görevi | Sorumlu |
+| Algoritma *(Bölüm 2 Adı)* | Föy Kategorisi | Projedeki Görevi | Sorumlu |
 | :--- | :--- | :--- | :--- |
-| **Merge Sort** | Böl-Yönet & Sıralama | Dersleri çakışma derecesine/kontenjana göre; takvimi gün/saat/ders koduna göre sıralama | **Eren (Aşama 1)** |
-| **Binary Search** | Böl-Yönet & Arama | Ders seçiminde kayıt/çakışma kontrolü ve takvimde öğrenci no / ders kodu ile $O(\log n)$ sorgulama | **Eren (Aşama 1)** |
-| **Greedy Graph Coloring (Welsh-Powell)** | Açgözlü (Greedy) | Büyük ölçekli (100–50.000) veri setlerinde hızlı, çakışmasız oturum atama | **Eren (Aşama 1)** |
-| **Greedy Multi-Room Bin Packing (FFD)** | Açgözlü (Greedy) | Kontenjana göre çoklu dersliğe bölme + `09-12 / 13-17`, öğle arası, `30 dk` ara ve sınıf max-3 yerleşimi | **Eren (Aşama 1)** |
-| **Backtracking Graph Coloring** | Geri İzleme | Küçük ölçekli alt kümelerde (`10–25` ders) kesin minimum oturum (kromatik sayı) çözümü *(Greedy ile kıyaslama)* | **Ekip Arkadaşı (Aşama 2)** |
-| **DSATUR Coloring** *(ve/veya **Heap Sort**)* | Açgözlü (Dinamik Derece) | Welsh-Powell'a alternatif olarak doygunluk derecesi bazlı renklendirme *(ve/veya sıralama kıyaslaması)* | **Ekip Arkadaşı (Aşama 2)** |
+| **Merge Sort** | B. Sıralama / C. Böl ve Yönet | Dersleri çakışma derecesine/kontenjana göre; takvimi gün/saat/ders koduna göre sıralama | **Eren (Aşama 1)** |
+| **Binary Search** | A. Arama / C. Böl ve Yönet | Ders seçiminde kayıt/çakışma kontrolü ve takvimde öğrenci no / ders kodu ile $O(\log n)$ sorgulama | **Eren (Aşama 1)** |
+| **Hashing** | G. Geri İzleme ve Diğer Yaklaşımlar | C'de öğrenci, ders, şube ve hoca ID eşleştirmeleri ile çakışma grafı kurulumunu $O(1)$ ortalama sürede yapma | **Eren (Aşama 1)** |
+| **Graph Coloring** *(Açgözlü)* | G. Diğer Yaklaşımlar + D. Açgözlü | Büyük ölçekli (`100–50.000`) veri setlerinde ortak öğrenci çakışması olmadan hızlı oturum atama | **Eren (Aşama 1)** |
+| **Interval Partitioning** | D. Açgözlü Algoritmalar | Sınav sürelerini `09:00–12:00` ve `13:00–17:00` pencerelerine, `12:00–13:00` öğle arasına, `30 dk` ara ve sınıf max-3 kuralına göre zaman aralıklarına yerleştirme | **Eren (Aşama 1)** |
+| **Greedy Bin Packing Heuristics** | D. Açgözlü Algoritmalar | Aynı saatteki sınavın toplam öğrenci kontenjanını uygun derslik kapasitelerine (1 veya çoklu dersliğe) yerleştirme | **Eren (Aşama 1)** |
+| **Backtracking** *(Graph Coloring)* | G. Geri İzleme ve Diğer Yaklaşımlar | Küçük ölçekli alt kümelerde (`10–25` ders) kesin minimum oturum (kromatik sayı) çözümü *(Açgözlü Graph Coloring ile kıyaslama)* | **Ekip Arkadaşı (Aşama 2)** |
+| **Branch and Bound** *(Graph Coloring)* | G. Geri İzleme ve Diğer Yaklaşımlar | Alt sınır (*lower bound*) budamasıyla kesin çözümde `Backtracking`'e göre arama uzayını daraltıp süre kıyaslaması yapma | **Ekip Arkadaşı (Aşama 2)** |
+| **Heap Sort** | B. Sıralama | Sıralama / önceliklendirme aşamasında `Merge Sort` ile deneysel süre ve bellek kıyaslaması yapma | **Ekip Arkadaşı (Aşama 2)** |
 
 ---
 
@@ -69,10 +72,10 @@ sequenceDiagram
     participant GH as GitHub (main branch)
     participant A as Ekip Arkadaşı (Aşama 2: Kalan Algoritmalar + Benchmark)
 
-    Note over E: Veri yapıları, Sentetik Veri, Ders Seçimi,<br/>Graf, Merge Sort, Binary Search,<br/>Welsh-Powell + Çoklu Derslik Yerleştirici,<br/>Validator ve Konsol Menüsü
+    Note over E: Veri yapıları, Sentetik Veri, Hashing,<br/>Ders Seçimi, Graf, Merge Sort, Binary Search,<br/>Açgözlü Graph Coloring + Interval Partitioning +<br/>Greedy Bin Packing, Validator ve Menü
     E->>GH: Çalışan tam projeyi pushla (v1.0)
     GH->>A: git pull (hatasız derlenen tam altyapı gelir)
-    Note over A: Hazır Graf/Validator/Yerleştirici üzerine:<br/>Backtracking + DSATUR (+ Heap Sort) +<br/>100-50k Benchmark ve CSV çıktısı
+    Note over A: Hazır Graf/Validator/Yerleştirici üzerine:<br/>Backtracking + Branch and Bound + Heap Sort +<br/>100-50k Benchmark ve CSV çıktısı
     A->>GH: Tamamlanmış projeyi pushla (v2.0)
     GH->>E: git pull (son testler, Excel/grafik ve rapor)
 ```
@@ -99,12 +102,13 @@ Eren'in hedefi, **ekip arkadaşının hiç veri yapısı/graf/menü yazmadan do�
 4. **Çakışma Grafı Oluşturucu (`graph.c / .h`):**
    - Kendi yazdığınız `Adjacency List` yapısı (düğüm = **Ders**, şubeler tek derste birleşir).
    - **Hard Kenar şartı:** İki farklı dersi aynı anda alan en az 1 öğrenci varsa kesin çakışma kenarı eklenir. *(Aynı öğretim üyesinin verdiği farklı dersler ise hard kenar yerine soft-çakışma bilgisi olarak tutulur.)*
-5. **Sıralama & Arama (`sort_search.c / .h`):**
+5. **Sıralama, Arama & Hashing (`sort_search.c / .h`, `hash.c / .h`):**
+   - **Hashing:** Öğrenci, ders, şube ve hoca ID eşleştirmelerini hızlı yapmak için kendi yazdığınız hash tablosu.
    - **Merge Sort:** Düğümleri derece/öğrenci sayısına göre ve çıktı takvimini gün/saat/ders koduna göre sıralar.
    - **Binary Search:** Sıralı takvim üzerinde ders kodu veya öğrenci numarası ile sınav arama.
 6. **1. Çizelgeleme Algoritması + Yerleştirici (`scheduler_greedy.c / .h`):**
-   - **Welsh-Powell Greedy Graph Coloring:** Çakışmasız oturum ataması.
-   - **Çoklu Derslik & Zaman Yerleştiricisi (First-Fit Decreasing):** Sınav süresi, `09:00–12:00` & `13:00–17:00`, `12:00–13:00` öğle arası, derslik için zorunlu `30 dk` ara, öğrenci için tercihli `30 dk` ara ve sınıf düzeyinde günlük `<= 3` sınav kuralına göre gün/saat/derslik(ler) ataması.
+   - **Açgözlü Graph Coloring:** Çakışmasız oturum ataması.
+   - **Interval Partitioning + Greedy Bin Packing Heuristics:** Sınav süresi, `09:00–12:00` & `13:00–17:00`, `12:00–13:00` öğle arası, derslik için zorunlu `30 dk` ara, öğrenci için tercihli `30 dk` ara ve sınıf düzeyinde günlük `<= 3` sınav kuralına göre gün/saat ve çoklu derslik ataması.
 7. **Doğrulayıcı & Konsol Menüsü (`validator.c`, `main.c`):**
    - `ScheduleValidator`: Hard kuralları (öğrenci çakışması, derslik kapasitesi toplamı, öğle arası, derslikte `30 dk` ara ve sınıf düzeyi günlük `<= 3` sınav) denetler; ayrıca soft kuralların (öğrenci `30 dk` boşluk ve aynı hoca farklı ders çakışması) uyum oranını raporlar.
    - Ekip arkadaşının yeni algoritmalarını kolayca takabileceği temiz bir **`Solver` çağrı arayüzü** bırakır.
@@ -117,19 +121,19 @@ Eren'in hedefi, **ekip arkadaşının hiç veri yapısı/graf/menü yazmadan do�
 
 Ekip arkadaşı, `git pull` yaptıktan sonra Eren'in çalıştırdığı veriyi, grafı ve yerleştirici/doğrulayıcıyı **bozmadan** üzerine şu modülleri ekler:
 
-1. **Backtracking Graph Coloring (`solver_backtrack.c / .h`):**
+1. **Backtracking — Graph Coloring (`solver_backtrack.c / .h`):**
    - Küçük ölçekli veri setlerinde (`10, 15, 20, 25` derslik alt kümelerde) kesin minimum oturum sayısını (kromatik sayı) bulan geri izlemeli algoritma.
    - Üstel maliyete karşı düğüm/süre güvenlik sınırı içerir.
-   - Bulduğu oturumları hazır zaman/çoklu-derslik yerleştiricisi ve `ScheduleValidator` ile doğrular.
-2. **Alternatif Greedy & Sıralama Algoritması (`solver_dsatur.c` ve/veya `heap_sort.c`):**
-   - **DSATUR Graph Coloring:** Sabit dereceli Welsh-Powell'dan farklı olarak, o anda komşularında en çok farklı renk bulunan düğümü dinamik seçen açgözlü algoritma (böylece 2 farklı Greedy stratejisi de kıyaslanır).
-   - *(Opsiyonel ek güçlendirme)* **Heap Sort:** Sıralama veya derslik/oturum önceliklendirmesinde Merge Sort ile süre/karşılaştırma yapmak için.
+   - Bulduğu oturumları hazır `Interval Partitioning` / `Greedy Bin Packing` yerleştiricisi ve `ScheduleValidator` ile doğrular.
+2. **Branch and Bound — Graph Coloring & Heap Sort (`solver_bnb.c`, `heap_sort.c`):**
+   - **Branch and Bound:** Mevcut en iyi renk sayısını üst sınır (*upper bound*), alt graf/dereceyi alt sınır (*lower bound*) alarak gereksiz dalları budar ve kesin çözümde `Backtracking` ile süre kıyaslaması yapar.
+   - **Heap Sort:** Düğüm/ders sıralama aşamasında `Merge Sort` ile çalışma süresi ve bellek açısından karşılaştırılır.
 3. **Performans & Bellek Ölçüm Motoru (`benchmark.c / .h`):**
-   - Tüm ölçeklerde (`100`, `1.000`, `5.000`, `10.000`, `50.000`) Welsh-Powell, DSATUR ve küçük ölçekte Backtracking'i aynı `seed` ile çalıştırır.
-   - Ölçülen metrikler: Çalışma süresi (`ms`), bellek kullanımı (`malloc` takip sayacı / bayt), toplam oturum ve gün sayısı, derslik doluluk oranı (`%`), öğrenci 30 dk ara soft-uyum oranı (`%`), optimal çözüme (Backtracking) göre sapma oranı (`%`).
+   - Tüm ölçeklerde (`100`, `1.000`, `5.000`, `10.000`, `50.000`) açgözlü `Graph Coloring`, `Merge Sort` vs `Heap Sort`, küçük ölçekte ise `Backtracking` ve `Branch and Bound` çözümlerini aynı `seed` ile çalıştırır.
+   - Ölçülen metrikler: Çalışma süresi (`ms`), bellek kullanımı (`malloc` takip sayacı / bayt), toplam oturum ve gün sayısı, derslik doluluk oranı (`%`), öğrenci 30 dk ara soft-uyum oranı (`%`), optimal çözüme (`Backtracking`/`Branch and Bound`) göre sapma oranı (`%`).
    - Sonuçları Excel'de doğrudan grafik çizilebilecek **`benchmark_results.csv`** dosyasına yazar.
 4. **Menü Entegrasyonu (`main.c`):**
-   - Konsol menüsüne "Backtracking ile Çöz", "DSATUR ile Çöz" ve "Performans Testi Çalıştır & CSV Üret" seçeneklerini bağlar.
+   - Konsol menüsüne "Backtracking ile Çöz", "Branch and Bound ile Çöz" ve "Performans Testi Çalıştır & CSV Üret" seçeneklerini bağlar.
 5. **Teslim (`git push`):**
    - Çalışan tüm algoritmaları ve test çıktısını `main`'e pushlar.
 
@@ -140,8 +144,8 @@ Ekip arkadaşı, `git pull` yaptıktan sonra Eren'in çalıştırdığı veriyi,
 - **Son Testler:** İkiniz de son halini `git pull` edip tüm menü akışlarını ve `ScheduleValidator` sonuçlarını doğrularsınız.
 - **Excel / Rapor:** `benchmark_results.csv` dosyasından süre, bellek ve oturum sayısı grafikleri oluşturulur.
 - **Sunumda Kod Açıklama Paylaşımı (10 Puan):**
-  - **Eren:** Sentetik veri üretimi, şube/AKTS ders seçimi, graf kurulumu (hard öğrenci kenarları + soft hoca bilgisi), Merge Sort, Binary Search, Welsh-Powell ve çoklu derslik/öğle arası/30 dk ara/sınıf-max-3 yerleştiricisini anlatır.
-  - **Ekip Arkadaşı:** Backtracking (üstel karmaşıklık), DSATUR (polinom karmaşıklık), optimalden sapma analizi ve 100–50.000 benchmark sonuçlarını anlatır.
+  - **Eren:** Sentetik veri üretimi, `Hashing`, şube/AKTS ders seçimi, graf kurulumu, `Merge Sort`, `Binary Search`, açgözlü `Graph Coloring`, `Interval Partitioning` ve `Greedy Bin Packing Heuristics` kısımlarını anlatır.
+  - **Ekip Arkadaşı:** `Backtracking`, `Branch and Bound` (budama ve hızlanma farkı), `Heap Sort` karşılaştırması, optimalden sapma analizi ve 100–50.000 benchmark sonuçlarını anlatır.
 
 ---
 
